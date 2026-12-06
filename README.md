@@ -31,8 +31,8 @@ Wald-test threshold. Returns a `PowerResult` with `.power`, `.n_sims`,
 
 ## What it does not do (yet)
 
-- Random effects are held at their fitted values, so power is slightly
-  optimistic for models with few groups.
+- Crossed or structured random effects (`exog_vc`) stay at their fitted values;
+  only the main random effects are redrawn from the fitted covariance.
 - Only `statsmodels` `MixedLM` is supported.
 - No power curve helper: call `power_sim` in a loop over sample sizes.
 

@@ -21,16 +21,27 @@ class PowerResult:
         )
 
 
+def _chol(cov):
+    """Lower-triangular factor of a covariance matrix, tolerant to non-PSD fits."""
+    try:
+        return np.linalg.cholesky(cov)
+    except np.linalg.LinAlgError:
+        values, vectors = np.linalg.eigh(cov)
+        return vectors * np.sqrt(np.clip(values, 0.0, None))
+
+
 def power_sim(fit, term=None, n_sims=100, alpha=0.05, seed=None):
     """Estimate the power to detect a fixed effect.
 
     Simulates ``n_sims`` responses from ``fit``, refits the same mixed model on
     each one, and returns the fraction of refits where ``term`` is significant.
+    Random effects are redrawn from the fitted covariance, so between-group
+    variability is simulated rather than held fixed.
 
     Parameters
     ----------
     fit : statsmodels ``MixedLMResults``
-        A fitted model, ideally with a decent number of groups.
+        A fitted model.
     term : str, optional
         Fixed-effect name to test. Defaults to the first non-intercept effect.
     n_sims : int
@@ -53,23 +64,42 @@ def power_sim(fit, term=None, n_sims=100, alpha=0.05, seed=None):
         term = candidates[0]
     if term not in names:
         raise ValueError(f"unknown term {term!r}; fixed effects are {names}")
+    if n_sims < 1:
+        raise ValueError(f"n_sims must be at least 1, got {n_sims}")
+    if not 0.0 <= alpha <= 1.0:
+        raise ValueError(f"alpha must be in [0, 1], got {alpha}")
     col = names.index(term)
 
-    # shortcut: random effects are held at their fitted values (no new group
-    # draws), so power is slightly optimistic for small group counts; resample
-    # the BLUPs when that matters.
     rng = np.random.default_rng(seed)
     y_hat = np.asarray(fit.fittedvalues, dtype=float)
     sigma = float(np.sqrt(fit.scale))
     n = len(y_hat)
 
+    # Per-group design and BLUPs, so random effects can be redrawn.
+    labels = list(model.group_labels)
+    rows = [np.asarray(model.row_indices[label], dtype=int) for label in labels]
+    z_re = None if getattr(model, "exog_re", None) is None else np.asarray(model.exog_re, dtype=float)
+    if z_re is not None and z_re.ndim == 1:
+        z_re = z_re[:, None]
+    # shortcut: crossed/structured variance components (exog_vc) stay at their
+    # fitted values, only the main random effects are redrawn.
+    resample_re = z_re is not None and getattr(model, "k_vc", 0) == 0
+    if resample_re:
+        chol = _chol(np.asarray(fit.cov_re, dtype=float))
+        k_re = chol.shape[0]
+        z_groups = [z_re[idx] for idx in rows]
+        blups = [np.asarray(fit.random_effects[label], dtype=float)[:k_re] for label in labels]
+
     significant = 0
     failed = 0
     for _ in range(n_sims):
         y = y_hat + rng.normal(0.0, sigma, n)
+        if resample_re:
+            for idx, z_group, blup in zip(rows, z_groups, blups):
+                y[idx] += z_group @ (chol @ rng.normal(size=k_re) - blup)
         try:
             with warnings.catch_warnings():
-                # simulated data routinely hits optimizer warnings; not a failure
+                # simulated data routinely triggers optimizer warnings; not a failure
                 warnings.simplefilter("ignore")
                 sim = model.__class__(
                     y,

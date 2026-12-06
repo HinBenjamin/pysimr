@@ -29,3 +29,12 @@ def test_alpha_zero_never_rejects():
 def test_unknown_term_is_an_error():
     with pytest.raises(ValueError, match="unknown term"):
         power_sim(make_fit(), "nope", n_sims=1)
+
+
+def test_no_effect_gives_low_power():
+    assert power_sim(make_fit(effect=0.0), "x1", n_sims=20, seed=2).power <= 0.2
+
+
+def test_invalid_n_sims_is_an_error():
+    with pytest.raises(ValueError, match="n_sims"):
+        power_sim(make_fit(), "x1", n_sims=0)
