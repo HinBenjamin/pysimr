@@ -29,6 +29,11 @@ print(power_sim(fit, term="treatment", n_sims=200, seed=0))
 Wald-test threshold. Returns a `PowerResult` with `.power`, `.n_sims`,
 `.n_failed`.
 
+Simulation uses the **fitted** coefficients, as `simr` does: if your observed
+effect is large by chance, the estimated power will be large too. To plan a
+study around a hypothesised effect size, fit the model on data simulated with
+that effect size.
+
 ## What it does not do (yet)
 
 - Crossed or structured random effects (`exog_vc`) stay at their fitted values;

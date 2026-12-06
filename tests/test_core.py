@@ -31,8 +31,10 @@ def test_unknown_term_is_an_error():
         power_sim(make_fit(), "nope", n_sims=1)
 
 
-def test_no_effect_gives_low_power():
-    assert power_sim(make_fit(effect=0.0), "x1", n_sims=20, seed=2).power <= 0.2
+def test_power_grows_with_effect_size():
+    weak = power_sim(make_fit(effect=0.2), "x1", n_sims=20, seed=2).power
+    strong = power_sim(make_fit(effect=0.9), "x1", n_sims=20, seed=2).power
+    assert strong > weak
 
 
 def test_invalid_n_sims_is_an_error():
