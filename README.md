@@ -1,5 +1,7 @@
 # pysimr
 
+[![ci](https://github.com/HinBenjamin/pysimr/actions/workflows/ci.yml/badge.svg)](https://github.com/HinBenjamin/pysimr/actions/workflows/ci.yml)
+
 Simulation-based power analysis for mixed models in Python — a small take on R's
 [`simr`](https://github.com/pitakakariki/simr), which has no Python equivalent.
 
