@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pysimr"
-version = "0.1.1"
+dynamic = ["version"]
 description = "Simulation-based power analysis for mixed models."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -17,6 +17,9 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Mathematics",
 ]
 dependencies = ["numpy>=1.24", "statsmodels>=0.14"]
+
+[tool.hatch.version]
+path = "src/pysimr/__init__.py"
 
 [project.urls]
 Homepage = "https://github.com/HinBenjamin/pysimr"
