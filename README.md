@@ -11,8 +11,10 @@ counts how often the effect you care about is significant.
 ## Install
 
 ```bash
-pip install -e ".[dev]"
+pip install git+https://github.com/HinBenjamin/pysimr
 ```
+
+For development: `pip install -e ".[dev]"`.
 
 ## Use
 

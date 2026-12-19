@@ -107,7 +107,7 @@ def power_sim(fit, term=None, n_sims=100, alpha=0.05, seed=None):
                     groups=model.groups,
                     exog_re=model.exog_re,
                     exog_vc=model.exog_vc,
-                ).fit(disp=False)
+                ).fit(reml=fit.method == "REML", disp=False)
         except Exception:
             failed += 1
             continue
