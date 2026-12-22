@@ -1,9 +1,16 @@
 """Estimate power for a fixed effect by refitting simulated responses."""
 
+import math
 import warnings
 from dataclasses import dataclass
 
 import numpy as np
+from statsmodels.regression.mixed_linear_model import MixedLM
+
+from ._engine import wald_z
+
+
+_BATCH = 256  # simulated responses held in memory at once
 
 
 @dataclass(frozen=True)
@@ -28,6 +35,24 @@ def _chol(cov):
     except np.linalg.LinAlgError:
         values, vectors = np.linalg.eigh(cov)
         return vectors * np.sqrt(np.clip(values, 0.0, None))
+
+
+def _refit_pvalue(model, y, reml, col):
+    """Wald p-value of a statsmodels refit, or None if the fit fails."""
+    try:
+        with warnings.catch_warnings():
+            # simulated data routinely triggers optimizer warnings; not a failure
+            warnings.simplefilter("ignore")
+            sim = model.__class__(
+                y,
+                model.exog,
+                groups=model.groups,
+                exog_re=model.exog_re,
+                exog_vc=model.exog_vc,
+            ).fit(reml=reml, disp=False)
+    except Exception:
+        return None
+    return np.asarray(sim.pvalues, dtype=float)[col]
 
 
 def power_sim(fit, term=None, n_sims=100, alpha=0.05, seed=None):
@@ -75,9 +100,11 @@ def power_sim(fit, term=None, n_sims=100, alpha=0.05, seed=None):
     sigma = float(np.sqrt(fit.scale))
     n = len(y_hat)
 
-    # Per-group design and BLUPs, so random effects can be redrawn.
+    # Per-row group codes and BLUPs, so random effects can be redrawn.
     labels = list(model.group_labels)
-    rows = [np.asarray(model.row_indices[label], dtype=int) for label in labels]
+    codes = np.empty(n, dtype=np.int64)
+    for code, label in enumerate(labels):
+        codes[model.row_indices[label]] = code
     z_re = None if getattr(model, "exog_re", None) is None else np.asarray(model.exog_re, dtype=float)
     if z_re is not None and z_re.ndim == 1:
         z_re = z_re[:, None]
@@ -87,32 +114,28 @@ def power_sim(fit, term=None, n_sims=100, alpha=0.05, seed=None):
     if resample_re:
         chol = _chol(np.asarray(fit.cov_re, dtype=float))
         k_re = chol.shape[0]
-        z_groups = [z_re[idx] for idx in rows]
-        blups = [np.asarray(fit.random_effects[label], dtype=float)[:k_re] for label in labels]
+        blups = np.array([np.asarray(fit.random_effects[label], dtype=float)[:k_re] for label in labels])
 
-    significant = 0
-    failed = 0
-    for _ in range(n_sims):
+    def simulate():
         y = y_hat + rng.normal(0.0, sigma, n)
         if resample_re:
-            for idx, z_group, blup in zip(rows, z_groups, blups):
-                y[idx] += z_group @ (chol @ rng.normal(size=k_re) - blup)
-        try:
-            with warnings.catch_warnings():
-                # simulated data routinely triggers optimizer warnings; not a failure
-                warnings.simplefilter("ignore")
-                sim = model.__class__(
-                    y,
-                    model.exog,
-                    groups=model.groups,
-                    exog_re=model.exog_re,
-                    exog_vc=model.exog_vc,
-                ).fit(reml=fit.method == "REML", disp=False)
-        except Exception:
-            failed += 1
-            continue
-        if np.asarray(sim.pvalues, dtype=float)[col] < alpha:
-            significant += 1
+            u = rng.normal(size=(len(labels), k_re)) @ chol.T - blups
+            y += np.einsum("ij,ij->i", z_re, u[codes])
+        return y
+
+    reml = fit.method == "REML"
+    if type(model) is MixedLM and resample_re:
+        exog = np.asarray(model.exog, dtype=float)
+        beta = np.asarray(fit.fe_params, dtype=float)
+        zs = []
+        for start in range(0, n_sims, _BATCH):
+            errors = np.array([simulate() for _ in range(min(_BATCH, n_sims - start))]) - exog @ beta
+            zs += wald_z(exog, z_re, codes, errors, reml, col, beta[col])
+        pvalues = [None if z is None else math.erfc(abs(z) / math.sqrt(2.0)) for z in zs]
+    else:
+        pvalues = [_refit_pvalue(model, simulate(), reml, col) for _ in range(n_sims)]
+    failed = pvalues.count(None)
+    significant = sum(p is not None and p < alpha for p in pvalues)
 
     done = n_sims - failed
     return PowerResult(

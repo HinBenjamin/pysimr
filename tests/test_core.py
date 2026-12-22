@@ -4,6 +4,7 @@ import pytest
 from statsmodels.regression.mixed_linear_model import MixedLM
 
 from pysimr import power_sim
+from pysimr._engine import wald_z
 
 
 def make_fit(effect=0.6, seed=0):
@@ -42,9 +43,48 @@ def test_invalid_n_sims_is_an_error():
         power_sim(make_fit(), "x1", n_sims=0)
 
 
-def test_refit_keeps_ml_or_reml(monkeypatch):
-    fit = make_fit()
-    ml_fit = fit.model.fit(reml=False)
+@pytest.mark.parametrize("reml", [True, False])
+@pytest.mark.parametrize("k_re", [1, 2])
+def test_engine_matches_statsmodels(reml, k_re):
+    rng = np.random.default_rng(5)
+    groups = np.repeat(np.arange(15), rng.integers(3, 12, 15))  # unbalanced
+    n = len(groups)
+    x = np.column_stack([np.ones(n), rng.normal(size=n), rng.normal(size=15)[groups]])
+    z = x[:, :k_re]
+    beta = np.array([1000.0, 0.4, 0.3])
+    errors = rng.normal(size=n) + (z * rng.normal(size=(15, k_re))[groups]).sum(axis=1)
+    fit = MixedLM(x @ beta + errors, x, groups=groups, exog_re=z).fit(reml=reml)
+    ours = [wald_z(x, z, groups, errors[None], reml, col, beta[col])[0] for col in range(3)]
+    np.testing.assert_allclose(ours, np.asarray(fit.tvalues)[:3], rtol=1e-3)
+
+
+def test_engine_when_the_group_variance_is_zero():
+    rng = np.random.default_rng(0)
+    groups = np.repeat(np.arange(10), 6)
+    x = np.column_stack([np.ones(60), np.tile([0.0, 1.0], 30)])
+    e = rng.normal(size=60)
+    e -= (np.bincount(groups, e) / 6)[groups]  # identical group means
+    beta = np.linalg.lstsq(x, e, rcond=None)[0]
+    # x is balanced within groups, so the optimum is ordinary least squares
+    se = np.sqrt(((e - x @ beta) ** 2).sum() / 58 * np.linalg.inv(x.T @ x)[1, 1])
+    assert wald_z(x, x[:, :1], groups, e[None], True, 1, 0.0)[0] == pytest.approx(beta[1] / se)
+
+
+def test_engine_reports_failed_fits():
+    x = np.ones((6, 1))
+    errors = np.array([np.full(6, np.nan), [0.1, -0.3, 0.5, 0.2, -0.9, 0.4]])
+    first, second = wald_z(x, x, np.array([0, 0, 1, 1, 2, 2]), errors, True, 0, 0.0)
+    assert first is None
+    assert second is not None
+
+
+def test_variance_components_still_use_statsmodels(monkeypatch):
+    rng = np.random.default_rng(1)
+    df = pd.DataFrame({"g": np.repeat(np.arange(8), 6), "c": np.tile([0, 0, 1, 1, 2, 2], 8)})
+    df["x"] = rng.normal(size=48)
+    df["y"] = df.x + rng.normal(size=8)[df.g] + rng.normal(size=48)
+    model = MixedLM.from_formula("y ~ x", groups="g", vc_formula={"c": "0 + C(c)"}, data=df)
+    fits = [model.fit(reml=False), model.fit(reml=True)]
     seen = []
     original = MixedLM.fit
 
@@ -53,9 +93,9 @@ def test_refit_keeps_ml_or_reml(monkeypatch):
         return original(self, *args, **kwargs)
 
     monkeypatch.setattr(MixedLM, "fit", spy)
-    power_sim(ml_fit, "x1", n_sims=2, seed=0)
-    power_sim(fit, "x1", n_sims=2, seed=0)
-    assert seen == [False, False, True, True]
+    for fit in fits:
+        power_sim(fit, "x", n_sims=1, seed=0)
+    assert seen == [False, True]
 
 
 def test_readme_formula_with_string_ids():

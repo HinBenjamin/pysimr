@@ -6,3 +6,6 @@ build/
 *.egg-info/
 .pytest_cache/
 .DS_Store
+target/
+*.so
+*.pyd

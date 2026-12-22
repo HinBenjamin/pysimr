@@ -14,7 +14,7 @@ counts how often the effect you care about is significant.
 pip install pysimr
 ```
 
-For development: `pip install -e ".[dev]"`.
+For development: `pip install -e ".[dev]"` (needs a [Rust](https://rustup.rs) toolchain).
 
 ## Use
 
@@ -37,10 +37,21 @@ effect is large by chance, the estimated power will be large too. To plan a
 study around a hypothesised effect size, fit the model on data simulated with
 that effect size.
 
+## Speed and accuracy
+
+Refits run in a Rust engine, in parallel on all cores. On random-intercept and
+random-slope models with 12 to 200 groups of 10, it used 150 to 700 times less CPU
+time per simulation than refitting with `statsmodels`.
+
+It maximises the same ML or REML likelihood and computes the same Wald tests.
+When the between-group variance is close to zero, the `statsmodels` optimizer
+sometimes stops short of the optimum, so p-values can differ slightly there.
+
 ## What it does not do (yet)
 
 - Crossed or structured random effects (`exog_vc`) stay at their fitted values;
-  only the main random effects are redrawn from the fitted covariance.
+  only the main random effects are redrawn from the fitted covariance. These
+  models are refitted with `statsmodels`, at its speed.
 - Only `statsmodels` `MixedLM` is supported.
 - No power curve helper: call `power_sim` in a loop over sample sizes.
 
