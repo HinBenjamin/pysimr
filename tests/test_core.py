@@ -56,3 +56,15 @@ def test_refit_keeps_ml_or_reml(monkeypatch):
     power_sim(ml_fit, "x1", n_sims=2, seed=0)
     power_sim(fit, "x1", n_sims=2, seed=0)
     assert seen == [False, False, True, True]
+
+
+def test_readme_formula_with_string_ids():
+    rng = np.random.default_rng(3)
+    subject = np.repeat([f"s{i}" for i in range(12)], 6)
+    treatment = np.tile([0, 1], 36)
+    y = 2.0 * treatment + np.repeat(rng.normal(size=12), 6) + rng.normal(size=72)
+    df = pd.DataFrame({"y": y, "treatment": treatment, "subject": subject})
+    fit = MixedLM.from_formula("y ~ treatment", groups="subject", data=df).fit()
+    result = power_sim(fit, n_sims=5, seed=0)
+    assert result.term == "treatment"
+    assert result.power == 1.0
