@@ -1,6 +1,6 @@
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
 
 [project]
 name = "pysimr"
@@ -13,13 +13,17 @@ authors = [{ name = "Benjamin HIN" }]
 keywords = ["power", "statistics", "mixed-models", "simulation"]
 classifiers = [
   "Programming Language :: Python :: 3",
+  "Programming Language :: Rust",
   "License :: OSI Approved :: MIT License",
   "Topic :: Scientific/Engineering :: Mathematics",
 ]
 dependencies = ["numpy>=1.24", "statsmodels>=0.14"]
 
-[tool.hatch.version]
-path = "src/pysimr/__init__.py"
+[tool.maturin]
+python-source = "src"
+module-name = "pysimr._engine"
+exclude = ["dist/**"]
+features = ["pyo3/extension-module"]
 
 [project.urls]
 Homepage = "https://github.com/HinBenjamin/pysimr"

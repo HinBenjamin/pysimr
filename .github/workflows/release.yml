@@ -3,30 +3,64 @@ name: release
 on:
   push:
     tags: ["v*"]
+  pull_request: # builds and tests the wheels, never publishes
+    paths: ["rust/**", "Cargo.*", "pyproject.toml", ".github/workflows/release.yml"]
 
 jobs:
   test:
+    if: github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
 
-  build:
-    runs-on: ubuntu-latest
+  wheels:
+    name: wheel (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64 }
+          - { os: ubuntu-24.04-arm, target: aarch64 }
+          - { os: macos-latest, target: universal2-apple-darwin }
+          - { os: windows-latest, target: x64 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install build twine
-      - run: python -m build
-      - run: twine check --strict dist/*
-      - name: Check that the tag matches the package version
-        run: test -f "dist/pysimr-${GITHUB_REF_NAME#v}.tar.gz"
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: auto
+          args: --release --out dist
+      # run from tests/ against the installed wheel, not the source tree
+      - run: pip install pytest dist/*.whl
+        shell: bash
+      - run: cp -r tests "$RUNNER_TEMP/tests" && cd "$RUNNER_TEMP" && pytest tests
+        shell: bash
       - uses: actions/upload-artifact@v4
         with:
-          name: dist
+          name: wheel-${{ matrix.target }}
+          path: dist/
+
+  sdist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist
+      - name: Check that the tag matches the package version
+        if: github.event_name == 'push'
+        run: test -f "dist/pysimr-${GITHUB_REF_NAME#v}.tar.gz"
+      - run: pipx run twine check --strict dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
           path: dist/
 
   publish:
-    needs: [test, build]
+    needs: [test, wheels, sdist]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -34,6 +68,6 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: dist
+          merge-multiple: true
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1

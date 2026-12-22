@@ -15,13 +15,13 @@ aucun token à créer ni à stocker.
 
 ## À chaque version
 
-1. Change la version dans `src/pysimr/__init__.py` et fusionne dans `main`.
+1. Change la version dans `Cargo.toml` et fusionne dans `main`.
 2. Pousse le tag correspondant :
 
 ```bash
-git switch main && git pull && git tag v0.1.2 && git push origin v0.1.2
+git switch main && git pull && git tag v0.2.0 && git push origin v0.2.0
 ```
 
-Le workflow lance les tests, construit le paquet, vérifie que le tag correspond à
+Le workflow lance les tests, construit et teste les wheels (Linux, macOS, Windows), vérifie que le tag correspond à
 la version, puis publie. Une version publiée ne peut pas être remplacée : pour
 corriger, publie une nouvelle version.
