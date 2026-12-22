@@ -11,7 +11,7 @@ counts how often the effect you care about is significant.
 ## Install
 
 ```bash
-pip install git+https://github.com/HinBenjamin/pysimr
+pip install pysimr
 ```
 
 For development: `pip install -e ".[dev]"`.
@@ -22,7 +22,8 @@ For development: `pip install -e ".[dev]"`.
 from statsmodels.regression.mixed_linear_model import MixedLM
 from pysimr import power_sim
 
-fit = MixedLM.from_formula("y ~ treatment + (1 | subject)", groups="subject", data=df).fit()
+# groups= sets the random intercept; statsmodels does not read lme4's "(1 | subject)"
+fit = MixedLM.from_formula("y ~ treatment", groups="subject", data=df).fit()
 print(power_sim(fit, term="treatment", n_sims=200, seed=0))
 # power for 'treatment': 0.845 (200 simulations, 0 failed fits, alpha=0.05)
 ```
